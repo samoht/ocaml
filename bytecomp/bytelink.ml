@@ -539,16 +539,26 @@ let link_bytecode ?final_name tolink exec_name standalone =
 
 let output_code_string_counter = ref 0
 
+(* A program's bytecode is millions of words, so each word and each byte is
+   written from a table rather than through Printf, whose call per word was
+   most of the link. *)
+let hex_digits = "0123456789abcdef"
+
 let output_code_string outchan code =
+  let word = Bytes.of_string "0x00000000, " in
+  let set i c =
+    Bytes.set word i hex_digits.[c lsr 4];
+    Bytes.set word (i + 1) hex_digits.[c land 0xf]
+  in
   let pos = ref 0 in
   let len = Bigarray.Array1.dim code in
   while !pos < len do
-    let c1 = Char.code(Bigarray.Array1.get code !pos) in
-    let c2 = Char.code(Bigarray.Array1.get code (!pos + 1)) in
-    let c3 = Char.code(Bigarray.Array1.get code (!pos + 2)) in
-    let c4 = Char.code(Bigarray.Array1.get code (!pos + 3)) in
+    set 8 (Char.code(Bigarray.Array1.get code !pos));
+    set 6 (Char.code(Bigarray.Array1.get code (!pos + 1)));
+    set 4 (Char.code(Bigarray.Array1.get code (!pos + 2)));
+    set 2 (Char.code(Bigarray.Array1.get code (!pos + 3)));
     pos := !pos + 4;
-    Printf.fprintf outchan "0x%02x%02x%02x%02x, " c4 c3 c2 c1;
+    output_bytes outchan word;
     incr output_code_string_counter;
     if !output_code_string_counter >= 6 then begin
       output_char outchan '\n';
@@ -558,10 +568,12 @@ let output_code_string outchan code =
 
 (* Output a string as a C string *)
 
+let decimal_bytes = Array.init 256 (fun c -> string_of_int c ^ ", ")
+
 let output_data_string outchan data =
   let counter = ref 0 in
   for i = 0 to String.length data - 1 do
-    Printf.fprintf outchan "%d, " (Char.code(data.[i]));
+    output_string outchan decimal_bytes.(Char.code data.[i]);
     incr counter;
     if !counter >= 12 then begin
       output_string outchan "\n";
